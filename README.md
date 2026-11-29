@@ -12,46 +12,114 @@
 
 ## 💻 Projects
 
+### 찐막 | 게임 중고상품 경매 플랫폼
+
+> 프로그래머스 데브코스 백엔드 단기심화 8기 팀 프로젝트 · 2026.09 ~ 2026.11 · [GitHub](https://github.com/prgrms-be-adv-devcourse/beadv8_8_AHJB_BE)
+
+- **역할** : 장바구니·주문·배송, 추천 (백엔드 6인)
+- **기술** : Java, Spring Boot, Spring Data JPA, PostgreSQL(pgvector), Apache Kafka, Flyway, Spring AI, Docker
+- **주요 작업**
+  - 낙찰 이후 결제 요청부터 배송 추적·자동 구매확정까지의 주문 흐름
+  - Kafka 이벤트 발행·수신(폴링 아웃박스, 중복 수신 멱등 처리, 재시도 뒤 DLT 보관)
+  - 임베딩(pgvector) 기반 경매 추천
+  - 팀의 MSA 전환에서 주문·배송 서비스 분리
+- **트러블 슈팅**
+  <details>
+  <summary>동시 결제 요청으로 같은 상품이 세 번 결제됨</summary>
+
+  - **문제** : 배포 서버 테스트에서 같은 상품의 결제 요청 5건이 동시에 들어오자 주문 그룹 3개가 생기고 세 번 결제됨
+  - **원인** : 결제 대기 그룹을 조회하고 없으면 만드는 사이에 요청을 줄 세우는 장치가 없었음
+  - **해결** : 장바구니 항목 행을 비관적 잠금으로 읽어 같은 상품의 요청을 줄 세우고, 주문의 경매 id에 유니크 제약을 걸어 경매당 주문 하나를 보장
+
+  </details>
+  <details>
+  <summary>결제 결과를 주문하기 응답에 실을 수 없던 구조</summary>
+
+  - **문제** : 결제 연동이 결제창 정보를 돌려주는 동기 호출로 바뀌었으나, 결제 결과를 주문하기 응답에 실을 수 없었음
+  - **원인** : 주문이 장바구니 이벤트의 리스너에서 만들어지는 구조였음
+  - **해결** : 장바구니·주문·배송을 나눈 채 맞추면 연쇄 동기 호출이나 클라이언트의 결제 재요청이 필요해 흐름이 지나치게 복잡해지므로, 장바구니를 주문 컨텍스트로 통합하고 주문 생성을 이벤트 대신 같은 트랜잭션 안의 호출로 변경
+
+  </details>
+  <details>
+  <summary>부하 테스트로 확인한 조회·이벤트 전송 병목</summary>
+
+  - **문제** : 판매자 주문 목록이 쓰지 않는 개수 쿼리까지 실행하고, 주문 아웃박스는 한 건씩 Kafka 응답을 기다려 보내 이벤트가 몰리면 반영이 밀림
+  - **해결** : 주문 테이블 인덱스 추가와 개수 쿼리 제거, 아웃박스를 100건 묶음 비동기 전송으로 변경
+  - **결과** : 판매 주문 24,000건 판매자의 목록 응답 12.12ms → 1.27ms, 초당 100건 부하에서 정산서 반영 지연 최대 48.35초 → 1.07초(모두 로컬 측정)
+
+  </details>
+
 ### Building HTTP Server | epoll 기반 HTTP/1.1 서버
 
-> 개인 프로젝트 · [GitHub](https://github.com/Rasit-NP/building-http-server)
+> 개인 프로젝트 · 2026.05 ~ 2026.08 · [GitHub](https://github.com/Rasit-NP/building-http-server)
 
-프레임워크가 가려주던 소켓·이벤트 루프·프로토콜 파싱 계층을 표준 라이브러리만으로 직접 쌓아 올린 프로젝트입니다.
-동시성을 처음부터 얹지 않고 **single-threaded reactor에서 I/O 다중화와 프로토콜 파싱을 먼저 완결**한 것은 의도적인 선택으로, 파서 버그와 스레드 경계의 소유권 문제가 뒤섞이지 않도록 축을 분리했습니다.
+- **역할** : 전체 설계 및 구현 (1인)
+- **기술** : C++(표준 라이브러리만 사용), Linux epoll, CMake, GoogleTest/CTest, Docker(Ubuntu), GitHub Actions
+- **주요 작업**
+  - 단일 스레드 epoll reactor(동시성은 I/O 다중화와 파싱을 완결한 뒤 별도 단계로 분리)
+  - 입력이 임의 지점에서 쪼개져 들어와도 같은 결과를 내는 HTTP/1.1 점진적 파싱
+  - 정적 파일 서빙, self-pipe trick 기반 graceful shutdown
+  - 단위·블랙박스 통합 테스트와 GitHub Actions CI
+- **트러블 슈팅**
+  <details>
+  <summary>document root 밖 파일 노출</summary>
 
-- **역할** : 전체 설계 및 구현
-- **기술** : C++(표준 라이브러리만 사용, 외부 HTTP 라이브러리 없음), Linux epoll, CMake, GoogleTest/CTest, Docker(Ubuntu), GitHub Actions
-- **구현** : epoll reactor 이벤트 루프, HTTP/1.1 요청 점진적 파싱(TCP 메시지 경계 비보장 전제), 정적 파일 서빙(path traversal 차단), `EPOLLOUT` 기반 write backpressure 처리
-- **검증** : 단위 테스트(GoogleTest) + 블랙박스 통합 harness, CI에서 Release 빌드와 `ctest` 통과
+  - **문제** : `/../` 요청에 200을 반환해 루트 밖 파일이 노출됨
+  - **원인** : 일치 시 0을 반환하는 문자열 비교 결과를 그대로 논리곱에 쓴 것, 반대 방향 분기, 비어 있는 분기 본문의 세 결함이 겹쳐 있어, 하나씩 고치는 동안 정상 파일은 400, 상위 경로만 200으로 증상이 뒤집히기도 함
+  - **해결** : 세 결함을 모두 고쳐 차단하고, 차단 응답은 404로 통일
+
+  </details>
+  <details>
+  <summary>non-blocking 부분 쓰기 처리 결함</summary>
+
+  - **문제** : 송신 버퍼를 넘는 응답을 이어 보내는 구조에서 쓰기 알림이 등록되지 않고, 내부 플래그와 실제 epoll 상태가 어긋남
+  - **원인** : 관심 집합에 `EPOLLOUT` 대신 트리거 모드 수식자인 `EPOLLET`을 넣었고, 이미 등록된 fd에 `EPOLL_CTL_ADD`를 다시 호출해 생긴 `EEXIST` 실패를 확인하지 않음
+  - **해결** : 두 결함을 고치고, 4MB 전송으로 `EAGAIN` → `EPOLLOUT` → 재전송 경로를 실제로 밟게 해 검증
+  - **결과** : 손실·중복 없는 왕복 확인
+
+  </details>
+  <details>
+  <summary>통과하지만 검증하지 않던 정적 파일 테스트</summary>
+
+  - **문제** : mutation testing에서 디렉터리 검사·경로 차단·MIME 매핑을 통째로 지워도 테스트가 모두 통과함
+  - **원인** : 경로 차단 테스트는 검증 대상 파일 미생성, flush 누락, 부정형 단언, 경로 기준 불일치가 겹쳐 있었고, MIME을 확인하는 단언은 없었음
+  - **해결** : 루트 밖 파일을 실제로 만들고 상태 코드를 확인하는 긍정형 단언, 경로 기준 통일, 디렉터리 테스트 수정, MIME 형식 테스트 추가
+  - **결과** : 같은 측정의 변이 4건 모두 검출
+
+  </details>
 
 ### Hater | 타워 디펜스 웹 게임 서비스
 
-> SSAFY 2학기 자율프로젝트
+> SSAFY 2학기 자율프로젝트 · 2026.04 ~ 2026.05 · [GitHub](https://github.com/Rasit-NP/Hater)
 
-- **역할** : 백엔드 개발
-- **기술** : Java 21, Spring Boot, PostgreSQL, Redis, JWT, RSA-AES 하이브리드 암호화
-- **서비스** : React 웹 포털 + Unity WebGL 게임 클라이언트 + Spring Boot REST API 구성, 클라이언트-서버 간 AES-256-GCM 암호화 통신 적용
+- **역할** : 백엔드 전담 (6인: 백엔드 1, 프론트·인프라 1, Unity 4)
+- **기술** : Java, Spring Boot, Spring Security, Spring Data JPA, PostgreSQL, Redis, JWT
+- **주요 작업**
+  - JWT·Redis 인증(Refresh Token 회전·탈취 감지, Access Token 블랙리스트)
+  - RSA로 교환한 AES 세션키로 게임 API 본문을 암복호화하는 통신 암호화
+  - 위험 정찰 요청을 효과 8종 조립에서 세 값으로 줄이고, 효과·수치는 서버 DB에서 결정
+  - 밸런스 조정용 플레이 로그(BattleLog) jsonb 저장, 배포 기간 609건 수집
+- **트러블 슈팅**
+  <details>
+  <summary>통신 암호화 연동 중 반복된 복호화 실패</summary>
+
+  - **문제** : Unity 클라이언트와 연동 테스트 중 복호화 실패가 반복됨
+  - **원인** : 개인키 로더가 헤더 없는 Base64 한 줄만 읽고 있었음. 이를 고친 뒤에도 실패가 이어져 코드 밖의 배포 설정을 확인했고, develop의 `.gitlab-ci.yml`·`docker-compose.deploy.yml`에 개인키를 서버로 넘기는 항목이 빠져 있었음
+  - **해결** : 키 로더가 PEM 헤더·푸터와 줄바꿈을 지우고 읽도록 수정, 두 배포 파일에 키 항목 추가, 배포 전 필수 변수 확인 목록에 키 변수 추가
+  - **결과** : 배포 직후 클라이언트와의 암복호화 정상화
+
+  </details>
 
 ### Jupasu | 와인 추천 서비스
 
-> SSAFY 2학기 특화프로젝트 · 우수상
+> SSAFY 2학기 특화프로젝트 · 2026.02 ~ 2026.03 · 우수상 · [GitHub](https://github.com/Rasit-NP/Jupasu)
 
-- **역할** : 인프라, 백엔드(추천 점수 로직 구현)
-- **기술** : Spring Boot, Docker Compose, Jenkins, Prometheus, Grafana
-
-### 이웃집 웰리 | 올인원 복지 매니지먼트 서비스
-
-> SSAFY 2학기 공통프로젝트
-
-- **역할** : 백엔드 개발, 인프라(CI/CD, HTTPS 배포)
-- **기술** : Spring Boot, MySQL, Docker Compose, Jenkins
-
-### Nestudy | 그룹 스터디 관리 플랫폼
-
-> SSAFY 1학기 관통프로젝트 · [GitHub](https://github.com/Juseong-Yu/SSAFY_GroupStudyPlanner)
-
-- **역할** : 백엔드 개발, Discord 봇 및 서버 개발, 배포
-- **기술** : Django, FastAPI, Celery, Redis(Message Broker), Docker Compose
+- **역할** : 인프라(CI/CD, 모니터링), 추천 점수 계산과 메인 페이지 추천 API (6인)
+- **기술** : Spring Boot, PostgreSQL, Docker Compose, Jenkins, Nginx, Prometheus, Grafana
+- **주요 작업**
+  - Jenkins·GitLab Webhook CI/CD, Prometheus·Grafana 모니터링
+  - 단일 EC2에서 개발·운영 서버를 Nginx로 분리
+  - 빌드와 배포 분리: Jenkins 서버에서 이미지를 빌드해 Docker Hub에 올리고 배포 서버는 받아서 실행만 해, 배포 중인 서버의 빌드 시간을 최대 10분에서 1분 이내로 단축
 
 <br>
 
@@ -60,15 +128,13 @@
 **Language**
 
 ![Java](https://img.shields.io/badge/Java-007396?style=flat-square&logo=openjdk&logoColor=white)
-![Python](https://img.shields.io/badge/Python-3776AB?style=flat-square&logo=python&logoColor=white)
 ![C++](https://img.shields.io/badge/C++-00599C?style=flat-square&logo=cplusplus&logoColor=white)
 
 **Backend**
 
 ![Spring Boot](https://img.shields.io/badge/Spring%20Boot-6DB33F?style=flat-square&logo=springboot&logoColor=white)
 ![Spring Security](https://img.shields.io/badge/Spring%20Security-6DB33F?style=flat-square&logo=springsecurity&logoColor=white)
-![Django](https://img.shields.io/badge/Django-092E20?style=flat-square&logo=django&logoColor=white)
-![FastAPI](https://img.shields.io/badge/FastAPI-009688?style=flat-square&logo=fastapi&logoColor=white)
+![Spring Data JPA](https://img.shields.io/badge/Spring%20Data%20JPA-6DB33F?style=flat-square&logo=spring&logoColor=white)
 
 **Data**
 
@@ -76,17 +142,17 @@
 ![MySQL](https://img.shields.io/badge/MySQL-4479A1?style=flat-square&logo=mysql&logoColor=white)
 ![Redis](https://img.shields.io/badge/Redis-FF4438?style=flat-square&logo=redis&logoColor=white)
 
+**Messaging**
+
+![Apache Kafka](https://img.shields.io/badge/Apache%20Kafka-231F20?style=flat-square&logo=apachekafka&logoColor=white)
+
 **Infra & CI/CD**
 
 ![Docker](https://img.shields.io/badge/Docker-2496ED?style=flat-square&logo=docker&logoColor=white)
 ![Jenkins](https://img.shields.io/badge/Jenkins-D24939?style=flat-square&logo=jenkins&logoColor=white)
+![GitHub Actions](https://img.shields.io/badge/GitHub%20Actions-2088FF?style=flat-square&logo=githubactions&logoColor=white)
 ![AWS](https://img.shields.io/badge/AWS-232F3E?style=flat-square&logo=amazonwebservices&logoColor=white)
 ![Nginx](https://img.shields.io/badge/Nginx-009639?style=flat-square&logo=nginx&logoColor=white)
-
-**Observability**
-
-![Prometheus](https://img.shields.io/badge/Prometheus-E6522C?style=flat-square&logo=prometheus&logoColor=white)
-![Grafana](https://img.shields.io/badge/Grafana-F46800?style=flat-square&logo=grafana&logoColor=white)
 
 <br>
 
@@ -94,6 +160,7 @@
 
 | 기간 | 내용 |
 | --- | --- |
+| 2026.09 ~ 2026.11 | 프로그래머스 데브코스 백엔드 단기심화 8기 |
 | 2025.07 ~ 2026.06 | 삼성 청년 SW 아카데미 14기 |
 | 2016.03 ~ 2025.02 | 연세대학교 이과대학 물리학과 학사 졸업 |
 
